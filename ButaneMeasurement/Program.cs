@@ -3,6 +3,7 @@
 // Typical commercial n‑butane SG60
 double sg60 = 0.584;
 double rho60 = DensityUtils.SG60ToRho60LbGal(sg60);
+Console.WriteLine($"SG60 {sg60} = {rho60:F4} lb/gal");
 
 // Example: measured alpha60 (batch-specific)
 double alpha60 = 0.00150; // 1/°F (example only — replace with lab/API values)
