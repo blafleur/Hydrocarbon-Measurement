@@ -433,3 +433,4 @@ Console.WriteLine($"ρ_obs {rhoObs:F4} lb/gal → ρ₆₀ = {rho60Recovered:F4}
 - API Manual of Petroleum Measurement Standards (MPMS) Chapter 11.1 — Crude Oil CTL (Table 6B, Group 1)
 - API 2540 Volume Correction Factor procedures
 - Standard water density: 999.016 kg/m³ at 60°F
+"# NGLMeasurement" 
