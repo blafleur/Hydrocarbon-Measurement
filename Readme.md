@@ -16,7 +16,7 @@ No table lookups, which avoids copyright issues.
 Your own α₆₀ model hook, so you can plug in your licensed coefficients from MPMS 11.2.4.
 
 
-✅ Goals of This Implementation
+Goals of This Implementation
 ✔ 100% table‑free, pure equation‑based
 ✔ N‑butane compatible
 ✔ Accepts SG60/API/ρ60 input
