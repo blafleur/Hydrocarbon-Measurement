@@ -1,7 +1,7 @@
 using CrudeMeasurement;
 
 // --- Density from API gravity ---
-double api = 44.4; // typical medium crude
+double api = 41.258374; // typical medium crude
 double rho60 = CrudeDensityUtils.ApiToRho60LbGal(api);
 double sg60 = CrudeDensityUtils.ApiToSG60(api);
 Console.WriteLine($"API {api}° ? SG60 = {sg60:F4}, ??? = {rho60:F4} lb/gal");
@@ -19,7 +19,7 @@ Console.WriteLine();
 // --- CTL / Volume Correction ---
 var engine = new CrudeCorrectionEngine();
 
-double tempObsF = 76.77; // pipeline temperature
+double tempObsF = 65; // pipeline temperature
 double ctl = engine.CTL(tempObsF, rho60);
 Console.WriteLine($"CTL @{tempObsF}°F ? 60°F: {ctl}");
 
