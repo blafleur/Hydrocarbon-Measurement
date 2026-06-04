@@ -2,6 +2,22 @@ using System;
 
 namespace CrudeMeasurement;
 
+public interface ICrudeAlpha60Model
+{
+    double GetAlpha60(double rho60KgM3);
+}
+
+/// <summary>
+/// API MPMS 11.1 Group 1 alpha60 model.
+/// </summary>
+public sealed class ApiMpms111Group1Alpha60Model : ICrudeAlpha60Model
+{
+    public double GetAlpha60(double rho60KgM3)
+    {
+        return CrudeAlpha60.FromRhoKgM3(rho60KgM3);
+    }
+}
+
 /// <summary>
 /// Provides unit conversions and density/API/SG utilities for crude oil.
 /// Based on API MPMS Chapter 11.1 standard relationships.
@@ -74,7 +90,6 @@ public static class CrudeDensityUtils
     /// </summary>
     public static double LbGalToBarrelsPerMetricTon(double rho60LbGal)
     {
-        double rhoLbBbl = rho60LbGal * 42.0; // 42 gal/bbl
         double rhoKgM3 = LbGalToKgM3(rho60LbGal);
         // 1 metric ton = 1000 kg; 1 bbl = 0.158987 m³
         return 1000.0 / (rhoKgM3 * 0.158987294928);
@@ -88,21 +103,18 @@ public static class CrudeDensityUtils
 /// </summary>
 public static class CrudeAlpha60
 {
-    // API MPMS 11.1 Group 1 (crude oil) coefficients for ??? as a function of ??? (kg/m³)
     private const double K0 = 341.0957;
-    private const double K1 = 0.0;
-    private const double K2 = 0.0;
 
     /// <summary>
     /// Returns ??? (1/°F) for crude oil given density at 60°F in kg/m³.
-    /// Formula: ??? = (K0 + K1·???) / ???²   (API MPMS 11.1 Group 1)
+    /// Formula: ??? = K0 / ???²   (API MPMS 11.1 Group 1)
     /// </summary>
     public static double FromRhoKgM3(double rho60KgM3)
     {
         if (rho60KgM3 <= 0)
             throw new ArgumentOutOfRangeException(nameof(rho60KgM3), "Density must be positive.");
 
-        return (K0 + K1 * rho60KgM3) / (rho60KgM3 * rho60KgM3);
+        return K0 / (rho60KgM3 * rho60KgM3);
     }
 
     /// <summary>
@@ -125,32 +137,74 @@ public static class CrudeAlpha60
 }
 
 /// <summary>
-/// Temperature correction engine for crude oil following API MPMS Chapter 11.1.
+/// Temperature correction engine for crude oil.
 /// CTL = exp( ???? · ?T · (1 + 0.8 · ??? · ?T) )
 /// where ?T = T_observed ? T_base (°F).
 /// </summary>
-public class CrudeCorrectionEngine
+public sealed class CrudeCorrectionEngine
 {
+    private readonly ICrudeAlpha60Model _alpha60Model;
+
     public double BaseTempF { get; }
     public int? Rounding { get; }
+    public int MaxIterations { get; }
+    public double ConvergenceTolerance { get; }
 
     public CrudeCorrectionEngine(double baseTempF = 60.0, int? rounding = 5)
+        : this(null, baseTempF, rounding)
     {
+    }
+
+    public CrudeCorrectionEngine(
+        ICrudeAlpha60Model? alpha60Model,
+        double baseTempF = 60.0,
+        int? rounding = 5,
+        int maxIterations = 20,
+        double convergenceTolerance = 1e-12)
+    {
+        _alpha60Model = alpha60Model ?? new ApiMpms111Group1Alpha60Model();
         BaseTempF = baseTempF;
         Rounding = rounding;
+        MaxIterations = maxIterations;
+        ConvergenceTolerance = convergenceTolerance;
+    }
+
+    private double ResolveAlpha60(double rho60LbGal)
+    {
+        double rho60KgM3 = CrudeDensityUtils.LbGalToKgM3(rho60LbGal);
+        return _alpha60Model.GetAlpha60(rho60KgM3);
+    }
+
+    private double ComputeCtl(double tempObsF, double rho60LbGal, bool applyRounding)
+    {
+        double a60 = ResolveAlpha60(rho60LbGal);
+        double dT = tempObsF - BaseTempF;
+        double ctl = Math.Exp(-a60 * dT * (1.0 + 0.8 * a60 * dT));
+
+        if (applyRounding && Rounding.HasValue)
+            return Math.Round(ctl, Rounding.Value);
+
+        return ctl;
     }
 
     /// <summary>
     /// Computes CTL (Volume Correction Factor) using the API MPMS 11.1 exponential equation.
-    /// ??? is derived automatically from ??? via the Group 1 crude polynomial.
     /// </summary>
     public double CTL(double tempObsF, double rho60LbGal)
     {
-        double a60 = CrudeAlpha60.FromRhoLbGal(rho60LbGal);
-        double dT = tempObsF - BaseTempF;
-        double ctl = Math.Exp(-a60 * dT * (1.0 + 0.8 * a60 * dT));
+        return ComputeCtl(tempObsF, rho60LbGal, applyRounding: true);
+    }
 
-        return Rounding.HasValue ? Math.Round(ctl, Rounding.Value) : ctl;
+    /// <summary>
+    /// Combined temperature and pressure correction factor.
+    /// Pressure correction is not implemented in this simplified model.
+    /// </summary>
+    public double CTPL(double tempObsF, double rho60LbGal, double pressurePsi = 0.0)
+    {
+        if (Math.Abs(pressurePsi) > 0.0)
+            throw new NotSupportedException("Pressure correction is not implemented.");
+
+        return CTL(tempObsF, rho60LbGal);
     }
 
     /// <summary>
@@ -177,7 +231,7 @@ public class CrudeCorrectionEngine
     /// </summary>
     public double DensityBaseToObserved(double rho60LbGal, double tempObsF)
     {
-        return rho60LbGal / CTL(tempObsF, rho60LbGal);
+        return rho60LbGal / ComputeCtl(tempObsF, rho60LbGal, applyRounding: false);
     }
 
     /// <summary>
@@ -186,13 +240,22 @@ public class CrudeCorrectionEngine
     /// </summary>
     public double DensityObservedToBase(double rhoObsLbGal, double tempObsF)
     {
-        // Iterative solution: ??? depends on CTL which depends on ???
-        double rho60 = rhoObsLbGal; // initial estimate
-        for (int i = 0; i < 10; i++)
+        if (rhoObsLbGal <= 0)
+            throw new ArgumentOutOfRangeException(nameof(rhoObsLbGal), "Density must be positive.");
+
+        double rho60 = rhoObsLbGal;
+        for (int i = 0; i < MaxIterations; i++)
         {
-            double ctl = CTL(tempObsF, rho60);
-            rho60 = rhoObsLbGal * ctl;
+            double next = rhoObsLbGal * ComputeCtl(tempObsF, rho60, applyRounding: false);
+            if (Math.Abs(next - rho60) <= ConvergenceTolerance)
+            {
+                rho60 = next;
+                break;
+            }
+
+            rho60 = next;
         }
+
         return Rounding.HasValue ? Math.Round(rho60, Rounding.Value) : rho60;
     }
 
